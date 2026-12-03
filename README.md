@@ -4,11 +4,11 @@ KalpaAyana is an interactive Windows 11 live wallpaper with a daily timeline, ta
 
 ## Install on Windows
 
-1. Download the Windows x64 ZIP from [GitHub Releases](https://github.com/tathagatamishra/KalpaAyana/releases) and extract the entire archive into a folder you’ll keep.
-2. Run **KalpaAyana.exe**. The ZIP includes the .NET runtime. Windows 11 normally includes the Microsoft Edge WebView2 Runtime. If KalpaAyana reports that it’s missing, install the [Evergreen WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/#download-section).
+1. Download the Windows x64 setup from [GitHub Releases](https://github.com/tathagatamishra/KalpaAyana/releases) and run it. For a portable copy, extract the entire Windows ZIP and run **KalpaAyana.exe**.
+2. Open **KalpaAyana** from Start. Both downloads include the .NET runtime. Windows 11 normally includes the Microsoft Edge WebView2 Runtime. If KalpaAyana reports that it’s missing, install the [Evergreen WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/#download-section).
 3. Press **Win+D** to see the wallpaper. To close it, right-click the KalpaAyana icon in the Windows notification area and select **Exit KalpaAyana**.
 
-To start KalpaAyana at sign-in, place a shortcut to the executable in your Windows Startup folder. Open it by pressing **Win+R** and entering `shell:startup`.
+Select **Start KalpaAyana when I sign in** in setup to start it automatically. For the portable copy, open the Startup folder with **Win+R** and `shell:startup`, then add a shortcut to the executable.
 
 ## Open the desktop planner
 
@@ -49,11 +49,21 @@ Your planner data, timeline layout, reminder history, and imported background ar
 
 If you used the earlier Dayfield build, exit it before opening KalpaAyana. The first launch copies your existing default workspace into the KalpaAyana folder. If you previously made a startup shortcut, point it to `KalpaAyana.exe`.
 
+### Move your workspace to another PC
+
+1. In KalpaAyana 1.1 or later, open **Settings → Workspace transfer → Export workspace** and save the `.kalpaayana` file.
+2. Copy that file to the other PC, then select **Import workspace** in KalpaAyana and choose the file.
+3. Confirm the replacement. Your previous workspace is backed up as `before-last-import.kalpaayana` in the app data folder. You can import that backup to restore it.
+
+The file includes tasks, goals, plans, the weekly schedule, and appearance settings with your custom background. The model name travels with the settings. Install Ollama and download that model separately on the other PC. Export and import transfer a snapshot of your workspace.
+
 ## Build
 
 Install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and run `dotnet build -c Release` from the repository root. Double-click **Start KalpaAyana.cmd** to launch the build. For an offline build with an existing WebView2 SDK, set the MSBuild property `WebView2SdkPath` to the directory containing the matching Core and WinForms assemblies and native loader.
 
 To make the self-contained Windows x64 ZIP and its SHA-256 checksum, run `./scripts/Build-Release.ps1` from PowerShell. The version comes from `KalpaAyana.csproj`, and output goes in `artifacts/`.
+
+To build a setup executable from that exact ZIP, install [Inno Setup](https://jrsoftware.org/inno-setup/downloads), then run `./scripts/Build-Installer.ps1 -Archive <path-to-zip> -Compiler <path-to-ISCC.exe>`. It produces the setup executable and a separate SHA-256 checksum in `artifacts/`.
 
 ## License
 

@@ -9,7 +9,7 @@ internal sealed partial class WallpaperImages(string directory)
     private const int MaximumBytes = 8 * 1024 * 1024;
     public string DirectoryPath { get; } = directory;
 
-    public string Import(string encoded)
+    public string Import(string encoded, string? expectedName = null)
     {
         if (encoded.Length == 0 || encoded.Length > (MaximumBytes + 2) / 3 * 4)
             throw new InvalidDataException("The background image is too large.");
@@ -20,6 +20,9 @@ internal sealed partial class WallpaperImages(string directory)
             throw new InvalidDataException("KalpaAyana could not read the background image.");
 
         var name = $"{Convert.ToHexStringLower(SHA256.HashData(image))}.webp";
+        if (expectedName is not null && expectedName != name)
+            throw new InvalidDataException("The background image does not match this workspace file.");
+
         var file = Path.Combine(DirectoryPath, name);
         if (!File.Exists(file))
         {
@@ -38,15 +41,36 @@ internal sealed partial class WallpaperImages(string directory)
         return name;
     }
 
-    public void Prepare(JsonElement? workspace)
+    public string? ExportSelected(JsonElement workspace)
     {
-        Directory.CreateDirectory(DirectoryPath);
-        var selected = "";
+        var name = SelectedImage(workspace);
+        if (name.Length == 0)
+            return null;
+
+        var file = new FileInfo(Path.Combine(DirectoryPath, name));
+        if (!file.Exists || file.Length > MaximumBytes)
+            throw new InvalidDataException("The workspace background could not be read. Choose the background again in Settings.");
+        return Convert.ToBase64String(File.ReadAllBytes(file.FullName));
+    }
+
+    public static string SelectedImage(JsonElement? workspace)
+    {
         if (workspace is { ValueKind: JsonValueKind.Object } state
             && state.TryGetProperty("settings", out var settings) && settings.ValueKind == JsonValueKind.Object
             && settings.TryGetProperty("appearance", out var appearance) && appearance.ValueKind == JsonValueKind.Object
             && appearance.TryGetProperty("image", out var image) && image.ValueKind == JsonValueKind.String)
-            selected = image.GetString() ?? "";
+        {
+            var name = image.GetString() ?? "";
+            if (GeneratedFileName().IsMatch(name) && name.EndsWith(".webp", StringComparison.Ordinal))
+                return name;
+        }
+        return "";
+    }
+
+    public void Prepare(JsonElement? workspace)
+    {
+        Directory.CreateDirectory(DirectoryPath);
+        var selected = SelectedImage(workspace);
 
         foreach (var file in Directory.EnumerateFiles(DirectoryPath))
         {

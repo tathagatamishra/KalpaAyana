@@ -117,6 +117,20 @@ function save() {
   });
 }
 
+async function transferWorkspace(action) {
+  try {
+    const transferred = await request(action, { data });
+    if (!transferred) return;
+    if (action === 'import-workspace') {
+      cancelBackgroundImport();
+      analysis = null;
+    }
+    notify(action === 'export-workspace' ? 'Workspace exported.' : 'Workspace imported. Your previous workspace was backed up.');
+  } catch (error) {
+    notify(error.message, true);
+  }
+}
+
 function applyAppearance() {
   const appearance = data.settings.appearance;
   const mode = appearance.mode === 'system' ? (windowsDarkMode.matches ? 'dark' : 'light') : appearance.mode;
@@ -619,6 +633,14 @@ function settings() {
         ${sectionTitle('Forecasts', 'clock')}
         <form id="hours-form"><label>Planning hours per day <input type="number" name="hours" min="0.5" max="16" step="0.5" required value="${s.hours}"></label>
         <button type="submit" class="button secondary">Save hours</button></form>
+      </section>
+      <section class="panel settings-panel">
+        ${sectionTitle('Workspace transfer', 'list')}
+        <p class="muted">Export your tasks, plans, weekly schedule, and appearance to a .kalpaayana file you can import on another PC.</p>
+        <div class="form-buttons">
+          ${button('Export workspace', 'arrowdown', 'export-workspace', { type: 'secondary' })}
+          ${button('Import workspace', 'arrowup', 'import-workspace', { type: 'secondary' })}
+        </div>
       </section>
       <section class="panel settings-panel">
         ${sectionTitle('Sample data', 'list')}
@@ -1456,6 +1478,8 @@ document.addEventListener('click', event => {
       break;
     }
     case 'models': void findModels(); break;
+    case 'export-workspace':
+    case 'import-workspace': void transferWorkspace(action); break;
     case 'appearance-mode': changeAppearance({ mode: id }); break;
     case 'appearance-theme': changeAppearance({ theme: id }); break;
     case 'appearance-background': changeAppearance({ background: id }); break;
