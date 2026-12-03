@@ -117,9 +117,19 @@ function save() {
   });
 }
 
-async function transferWorkspace(action) {
+async function chooseWorkspace() {
   try {
-    const transferred = await request(action, { data });
+    const token = await request('choose-workspace');
+    if (token) confirm('Import workspace?', 'This replaces the current workspace. KalpaAyana saves a backup first.',
+      'confirm-import-workspace', token, 'Import workspace');
+  } catch (error) {
+    notify(error.message, true);
+  }
+}
+
+async function transferWorkspace(action, token) {
+  try {
+    const transferred = await request(action, { data, token });
     if (!transferred) return;
     if (action === 'import-workspace') {
       cancelBackgroundImport();
@@ -596,9 +606,7 @@ function appearancePanel() {
               `<button type="button" data-action="appearance-theme" data-id="${key}" aria-pressed="${theme === key}">
                 <span class="theme-swatch" style="--swatch:${color}"></span>${label}
               </button>`).join('')}
-            <label class="custom-theme${theme === 'custom' ? ' selected' : ''}">
-              <input type="color" id="theme-accent" aria-label="Custom theme color" value="${accent}"><span>Custom</span>
-            </label>
+            ${Pickers.color(accent, theme === 'custom')}
           </div>
         </fieldset>
       </div>
@@ -623,8 +631,10 @@ function settings() {
         ${sectionTitle('Local AI · Ollama', 'spark')}
         <p class="muted">KalpaAyana gives your local Ollama model the selected task or goal, linked planning details, and workload totals when you run an analysis.</p>
         <form id="model-form">
-          <label>Model name <input name="model" list="models" value="${e(s.model)}" maxlength="200" placeholder="Installed Ollama model" autocomplete="off"></label>
-          <datalist id="models">${modelNames.map(model => `<option value="${e(model)}">`).join('')}</datalist>
+          <label>Model name <input name="model" value="${e(s.model)}" maxlength="200" placeholder="Installed Ollama model" autocomplete="off"></label>
+          ${modelNames.length ? `<label>Installed models <select id="installed-model"><option value="">Choose a model</option>
+            ${modelNames.map(model => `<option value="${e(model)}">${e(model)}</option>`).join('')}
+          </select></label>` : ''}
           <div class="form-buttons"><button type="submit" class="button primary">Save model</button>${button('Find models', 'refresh', 'models', { type: 'secondary' })}</div>
           ${modelStatus ? `<p class="muted" role="status">${e(modelStatus)}</p>` : ''}
         </form>
@@ -683,6 +693,10 @@ function desktopTimelineDay(now, offset) {
   const upcoming = D.upcomingBlocks(schedule, day);
   const upcomingByRow = new Map(upcoming.filter(block => !block.carry).map(block => [block.rowIndex, block]));
   const blocks = D.blocksFor(schedule, D.dayIndex(day));
+  const carry = D.blocksFor(schedule, D.dayIndex(D.addDays(day, -1)))
+    .filter(block => D.validTime(block.end) && D.overnight(block) && block.end !== '00:00')
+    .map(block => ({ ...block, carry: true }));
+  const activeCarry = new Map(upcoming.filter(block => block.carry).map(block => [block.rowIndex, block]));
   const deadlineEntries = deadlines.map(task => ({
     title: task.title,
     time: D.validTime(task.dueTime) ? task.dueTime : '',
@@ -698,10 +712,12 @@ function desktopTimelineDay(now, offset) {
       overdue: true, kind: 'missed', task: task.id, glyph: 'flag'
     })));
   const entries = [
-    ...[...upcoming.filter(block => block.carry), ...blocks].map(block => ({
+    ...[...carry, ...blocks].map(block => ({
       title: block.title, time: block.carry ? '00:00' : block.start,
       label: block.carry ? 'From yesterday' : D.timeLabel(block.start), kind: block.kind,
-      current: today && (block.carry ? block : upcomingByRow.get(block.rowIndex)),
+      end: D.validTime(block.end) ? block.end : '',
+      carry: block.carry, nextDay: !block.carry && D.overnight(block),
+      current: today && (block.carry ? activeCarry.get(block.rowIndex) : upcomingByRow.get(block.rowIndex)),
       view: 'week', glyph: 'calendar'
     })),
     ...deadlineEntries, ...missedEntries
@@ -711,10 +727,13 @@ function desktopTimelineDay(now, offset) {
       <div class="wall-timeline-plot" data-timeline-date="${date}" style="--timeline-padding:${timelinePadding}px">
       <div class="wall-timeline-ruler" data-desktop-drag="deadline" aria-hidden="true">
         <canvas class="wall-timeline-rail"></canvas>
+        <svg class="wall-timeline-durations"></svg>
       </div>
-      <ol class="wall-timeline-track">${entries.map(entry => `<li class="wall-timeline-entry" data-kind="${e(entry.kind)}"${entry.time ? ` data-start="${D.minutesOf(entry.time)}"` : ''}${entry.current?.active ? ' data-now' : ''}${entry.view && (offset < 0 || (today && !entry.current)) ? ' data-past' : ''}${entry.overdue ? ' data-overdue' : ''}>
-      ${entry.time ? `<time datetime="${e(entry.time)}" class="wall-timeline-time">${e(entry.label)}</time>`
-        : `<span class="wall-timeline-time">${e(entry.label)}</span>`}
+      <ol class="wall-timeline-track">${entries.map(entry => `<li class="wall-timeline-entry" data-kind="${e(entry.kind)}"
+        ${entry.time ? `data-start="${D.minutesOf(entry.time)}"` : ''}
+        ${entry.end ? `data-end="${D.minutesOf(entry.end)}"` : ''}${entry.nextDay ? ' data-next-day' : ''}
+        ${entry.current?.active ? 'data-now' : ''}${entry.view && (offset < 0 || (today && !entry.current)) ? ' data-past' : ''}${entry.overdue ? ' data-overdue' : ''}>
+      ${desktopTimelineTime(entry)}
       <span class="wall-point-branch" aria-hidden="true"></span>
       <span class="wall-timeline-marker">${icon(entry.glyph, 12)}</span>
       <button type="button" class="wall-timeline-card" title="${e(entry.title)}"
@@ -727,6 +746,17 @@ function desktopTimelineDay(now, offset) {
       </div>
     </div>
   </div>`;
+}
+
+function desktopTimelineTime(entry) {
+  if (!entry.time) return `<span class="wall-timeline-time">${e(entry.label)}</span>`;
+  if (!entry.end) return `<time datetime="${e(entry.time)}" class="wall-timeline-time">${e(entry.label)}</time>`;
+
+  return `<span class="wall-timeline-time wall-timeline-range">
+    ${entry.carry ? `<span>${e(entry.label)}</span>` : `<time datetime="${e(entry.time)}">${e(entry.label)}</time>`}
+    <span class="wall-timeline-range-end">${entry.carry ? 'Ends' : '–'} <time datetime="${e(entry.end)}">${e(D.timeLabel(entry.end))}</time></span>
+    ${entry.nextDay ? '<small>next day</small>' : ''}
+  </span>`;
 }
 
 function desktop() {
@@ -797,7 +827,39 @@ function layoutDesktopTimeline() {
     row.classList.toggle('offset-branch', Math.abs(difference) > 1);
   });
   plot.style.height = `${Math.max(timelinePadding * 2 + height, ...available)}px`;
+  drawTimelineDurations(plot, height);
   drawTimelineRuler();
+}
+
+function drawTimelineDurations(plot, height) {
+  const layer = plot.querySelector('.wall-timeline-durations');
+  const center = layer.parentElement.clientWidth / 2;
+  const scale = height / 1440;
+  const lanes = [];
+
+  layer.innerHTML = [...plot.querySelectorAll('.wall-timeline-entry[data-end]')].map(row => {
+    const start = Number(row.dataset.start);
+    const endTime = Number(row.dataset.end);
+    const crossesMidnight = row.hasAttribute('data-next-day');
+    const end = crossesMidnight ? 1440 : endTime;
+    if (!(end > start)) return '';
+
+    // Give overlapping blocks separate lanes, starting on the side of their card.
+    let depth = 0;
+    while (lanes[depth]?.every(occupiedUntil => occupiedUntil > start)) depth++;
+    const occupiedUntil = lanes[depth] ??= [0, 0];
+    const preferred = row.dataset.side === 'right' ? 1 : 0;
+    const side = occupiedUntil[preferred] <= start ? preferred : 1 - preferred;
+    occupiedUntil[side] = end;
+    const x = center + (side === 1 ? 1 : -1) * (16 + depth * 5);
+    const startY = start * scale;
+    const endY = end * scale;
+    const endsToday = !crossesMidnight || endTime === 0;
+    return `<g class="wall-timeline-duration"${row.hasAttribute('data-now') ? ' data-now' : ''}>
+      <path d="M ${center} ${startY} H ${x} V ${endY}"/>
+      ${endsToday ? `<circle cx="${x}" cy="${endY}" r="2.25"/>` : ''}
+    </g>`;
+  }).join('');
 }
 
 function drawTimelineRuler() {
@@ -1188,7 +1250,7 @@ function showDialog(title, contents) {
 }
 
 function formDialog(title, kind, fields, id = '', removeAction = '') {
-  showDialog(title, `<form data-form="${kind}" data-id="${e(id)}">${fields}<div class="dialog-actions">
+  showDialog(title, `<form data-form="${kind}" data-id="${e(id)}">${fields}<p class="form-error" role="alert" hidden></p><div class="dialog-actions">
     ${removeAction ? button('Delete', 'trash', removeAction, { type: 'danger', id }) : '<span></span>'}
     <div>${button('Cancel', '', 'close-dialog', { type: 'secondary' })}<button type="submit" class="button primary">Save</button></div></div></form>`);
 }
@@ -1197,8 +1259,8 @@ function taskDialog(task, due = '', goal = '', draftTitle = '') {
   const current = task ?? D.makeTask({ due, goal, title: draftTitle });
   formDialog(task ? 'Edit task' : draftTitle ? 'New task from goal analysis' : 'New task', 'task', `
     <label>Task name <input name="title" required maxlength="100" value="${e(current.title)}" placeholder="e.g. Send the project proposal"></label>
-    <div class="form-grid"><label>Deadline date <input type="date" name="due" value="${e(current.due)}"></label>
-      <label>Time (optional) <input type="time" name="dueTime" value="${e(current.dueTime)}"></label></div>
+    <div class="form-grid">${Pickers.field('date', 'due', 'Deadline date', current.due)}
+      ${Pickers.field('time', 'dueTime', 'Time (optional)', current.dueTime)}</div>
     <label class="eod-field"><input type="checkbox" name="dueMode" value="eod" ${current.dueMode === 'eod' ? 'checked' : ''}> End-of-day deadline</label>
     ${missedDeadlineNote(current)}
     <label>Priority <select name="priority">${Object.entries(D.priorities).map(([key, label]) => `<option value="${key}" ${key === current.priority ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
@@ -1222,8 +1284,8 @@ async function assignDesktopDeadline(message) {
   if (saved) {
     const form = dialog.querySelector('form[data-form="task"]');
     if (dialog.open && form?.dataset.id === task.id) {
-      form.elements.due.value = task.due;
-      form.elements.dueTime.value = task.dueTime;
+      Pickers.set(form.elements.due, task.due);
+      Pickers.set(form.elements.dueTime, task.dueTime);
       form.elements.dueMode.checked = false;
     }
   }
@@ -1235,8 +1297,8 @@ function scheduleDialog(block) {
   formDialog(block ? 'Edit schedule block' : `Add block · ${D.weekdays[scheduleDay]}`, 'schedule-block', `
     <label>Block name <input name="title" required maxlength="100" value="${e(block?.title)}"></label>
     <div class="form-grid">
-      <label>Start time <input name="start" type="time" required value="${e(block?.start || '09:00')}"></label>
-      <label>End time (optional) <input name="end" type="time" value="${e(block?.end)}"></label>
+      ${Pickers.field('time', 'start', 'Start time', block?.start || '09:00', true)}
+      ${Pickers.field('time', 'end', 'End time (optional)', block?.end)}
     </div>
     <label>Category <select name="kind">${Object.entries(D.blockKinds).map(([key, label]) =>
       `<option value="${key}" ${key === block?.kind ? 'selected' : ''}>${label}</option>`).join('')}</select></label>`,
@@ -1254,7 +1316,7 @@ function goalDialog(goal) {
   const current = goal ?? { title: '', notes: '', due: '', color: data.goals.length % 2 ? 'purple' : 'mint' };
   formDialog(goal ? 'Edit goal' : 'New goal', 'goal', `
     <label>Goal name <input name="title" required maxlength="100" value="${e(current.title)}" placeholder="e.g. Refresh my portfolio"></label>
-    <div class="form-grid"><label>Target date <input type="date" name="due" value="${e(current.due)}"></label>
+    <div class="form-grid">${Pickers.field('date', 'due', 'Target date', current.due)}
       <label>Color <select name="color"><option value="mint">Mint</option><option value="purple" ${current.color === 'purple' ? 'selected' : ''}>Lavender</option></select></label></div>
     <label>What would success look like? <textarea name="notes" rows="3" maxlength="900">${e(current.notes)}</textarea></label>`,
     goal?.id, goal ? 'delete-goal' : '');
@@ -1478,8 +1540,12 @@ document.addEventListener('click', event => {
       break;
     }
     case 'models': void findModels(); break;
-    case 'export-workspace':
-    case 'import-workspace': void transferWorkspace(action); break;
+    case 'import-workspace': void chooseWorkspace(); break;
+    case 'export-workspace': void transferWorkspace(action); break;
+    case 'confirm-import-workspace':
+      dialog.close();
+      void transferWorkspace('import-workspace', id);
+      break;
     case 'appearance-mode': changeAppearance({ mode: id }); break;
     case 'appearance-theme': changeAppearance({ theme: id }); break;
     case 'appearance-background': changeAppearance({ background: id }); break;
@@ -1519,6 +1585,26 @@ function applyPlan(task, key) {
   changed(`AI suggestion saved as Plan ${key}.`);
 }
 
+function formError(field, message) {
+  const notice = field.form?.querySelector('.form-error');
+  if (notice) {
+    notice.textContent = message;
+    notice.hidden = false;
+  } else {
+    notify(message, true);
+  }
+  Pickers.focus(field);
+}
+
+let invalidField;
+document.addEventListener('invalid', event => {
+  event.preventDefault();
+  if (invalidField) return;
+  invalidField = event.target;
+  formError(invalidField, invalidField.validationMessage);
+  queueMicrotask(() => { invalidField = undefined; });
+}, true);
+
 document.addEventListener('input', event => {
   const field = event.target;
   if (field.id === 'task-search') {
@@ -1526,20 +1612,16 @@ document.addEventListener('input', event => {
     document.querySelector('#task-results').innerHTML = taskResults();
   }
   if (field.id === 'ai-question') question = field.value;
-  if (field.name === 'start' && field.form?.dataset.form === 'schedule-block') field.form.elements.end.setCustomValidity('');
+  const notice = field.form?.querySelector('.form-error');
+  if (notice) notice.hidden = true;
   if (field.form?.dataset.form === 'task') {
-    if (field.name === 'dueTime') {
-      field.form.elements.due.setCustomValidity('');
-      if (field.value) field.form.elements.dueMode.checked = false;
-    }
-    if (field.name === 'dueMode' && field.checked) field.form.elements.dueTime.value = '';
+    if (field.name === 'dueTime' && field.value) field.form.elements.dueMode.checked = false;
+    if (field.name === 'dueMode' && field.checked) Pickers.set(field.form.elements.dueTime, '');
   }
   if (field.id === 'wallpaper-blur') {
     previewAppearance({ blur: field.value });
     document.querySelector('#blur-value').value = `${data.settings.appearance.blur} px`;
   }
-  if (field.id === 'theme-accent') previewAppearance({ theme: 'custom', accent: field.value });
-  field.setCustomValidity?.('');
 });
 
 document.addEventListener('change', event => {
@@ -1550,9 +1632,12 @@ document.addEventListener('change', event => {
       document.querySelector('#blur-value').value = `${data.settings.appearance.blur} px`;
       save();
       break;
-    case 'theme-accent':
+    case 'theme-accent-value':
       changeAppearance({ theme: 'custom', accent: field.value });
       document.querySelector('#theme-accent')?.focus({ preventScroll: true });
+      break;
+    case 'installed-model':
+      if (field.value) field.form.elements.model.value = field.value;
       break;
     case 'background-file': void importBackground(field.files[0]); break;
     case 'ai-kind': aiKind = field.value; question = ''; render(); document.querySelector('#ai-kind')?.focus(); break;
@@ -1584,23 +1669,24 @@ document.addEventListener('submit', event => {
   const focused = data.tasks.find(item => item.id === selectedTask);
   const required = form.querySelector('input[name="title"],input[name="text"]');
   if (required && !required.value.trim()) {
-    required.setCustomValidity('Enter a name.');
-    required.reportValidity();
+    formError(required, 'Enter a name.');
     return;
   }
   switch (form.id || form.dataset.form) {
     case 'schedule-block':
+      if (!D.validTime(values.start)) {
+        formError(form.elements.start, 'Choose a start time.');
+        break;
+      }
       if (values.end && values.end === values.start) {
-        form.elements.end.setCustomValidity('Choose an end time different from the start time.');
-        form.elements.end.reportValidity();
+        formError(form.elements.end, 'Choose an end time different from the start time.');
         break;
       }
       saveSchedule(Number(form.dataset.day), id === '' ? -1 : Number(id), values);
       break;
     case 'task': {
       if (values.dueTime && !values.due) {
-        form.elements.due.setCustomValidity('Select the date for this deadline.');
-        form.elements.due.reportValidity();
+        formError(form.elements.due, 'Select the date for this deadline.');
         break;
       }
       let item = data.tasks.find(task => task.id === id);

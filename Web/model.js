@@ -49,10 +49,8 @@ const KalpaAyana = (() => {
   const elapsed = date => date.getHours() * 60 + date.getMinutes();
   const minuteTime = minute => [Math.floor(minute / 60), minute % 60].map(part => String(part).padStart(2, '0')).join(':');
   const timeLabel = time => {
-    const date = new Date();
     const [hours, minutes] = time.split(':').map(Number);
-    date.setHours(hours, minutes, 0, 0);
-    return clock.format(date);
+    return `${hours % 12 || 12}:${String(minutes).padStart(2, '0')} ${hours < 12 ? 'AM' : 'PM'}`;
   };
   const deadlineMinute = task => task.due && validTime(task.dueTime) ? minutesOf(task.dueTime) : 1440;
   const deadlinePassed = (task, now = new Date()) => {

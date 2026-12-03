@@ -28,6 +28,7 @@ internal sealed class KalpaAyanaApp : ApplicationContext
     private WebView2? wallpaperView;
     private JsonElement? state;
     private JsonElement? desktopPlacement;
+    private (string Token, WorkspaceTransfer.Snapshot Snapshot)? pendingWorkspace;
     private string desktopStatus = "Starting wallpaper…";
     private bool attaching;
     private bool exiting;
@@ -276,11 +277,17 @@ internal sealed class KalpaAyanaApp : ApplicationContext
                 case "planner-theme":
                     DesktopShell.SetPlannerTheme(editor.Handle, root.GetProperty("dark").GetBoolean());
                     break;
+                case "choose-workspace":
+                    Post(view, new { type = "reply", id = requestId, data = ChooseWorkspace() });
+                    break;
                 case "export-workspace":
                 case "import-workspace":
                     if (args.WebMessageAsJson.Length > 4_000_000)
                         throw new InvalidDataException("This workspace is too large to transfer.");
-                    var transferred = TransferWorkspace(type == "import-workspace", root.GetProperty("data"));
+                    var current = root.GetProperty("data");
+                    var transferred = type == "import-workspace"
+                        ? ImportWorkspace(root.GetProperty("token").GetString(), current)
+                        : ExportWorkspace(current);
                     Post(view, new { type = "reply", id = requestId, data = transferred });
                     break;
                 case "save":
@@ -434,37 +441,41 @@ internal sealed class KalpaAyanaApp : ApplicationContext
         }
     }
 
-    private bool TransferWorkspace(bool import, JsonElement current)
+    private bool ExportWorkspace(JsonElement current)
     {
-        if (!import)
+        using var save = new SaveFileDialog
         {
-            using var save = new SaveFileDialog
-            {
-                Title = "Export workspace",
-                Filter = WorkspaceTransfer.FileFilter,
-                DefaultExt = WorkspaceTransfer.Extension,
-                FileName = $"KalpaAyana-{DateTime.Today:yyyy-MM-dd}.{WorkspaceTransfer.Extension}"
-            };
-            if (save.ShowDialog(editor) != DialogResult.OK)
-                return false;
-            workspaceTransfer.Export(save.FileName, current);
-            return true;
-        }
+            Title = "Export workspace",
+            Filter = WorkspaceTransfer.FileFilter,
+            DefaultExt = WorkspaceTransfer.Extension,
+            FileName = $"KalpaAyana-{DateTime.Today:yyyy-MM-dd}.{WorkspaceTransfer.Extension}"
+        };
+        if (save.ShowDialog(editor) != DialogResult.OK)
+            return false;
+        workspaceTransfer.Export(save.FileName, current);
+        return true;
+    }
 
+    private string? ChooseWorkspace()
+    {
+        pendingWorkspace = null;
         using var open = new OpenFileDialog { Title = "Import workspace", Filter = WorkspaceTransfer.FileFilter };
         if (open.ShowDialog(editor) != DialogResult.OK)
-            return false;
+            return null;
+        var token = Guid.NewGuid().ToString("N");
+        pendingWorkspace = (token, workspaceTransfer.Read(open.FileName));
+        return token;
+    }
 
-        var snapshot = workspaceTransfer.Read(open.FileName);
-        var choice = MessageBox.Show(editor,
-            "Import this file and replace the current workspace? A backup of the current workspace will be saved first.",
-            "Import workspace", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
-        if (choice != DialogResult.Yes)
-            return false;
-
+    private bool ImportWorkspace(string? token, JsonElement current)
+    {
+        if (pendingWorkspace is not { } selected || selected.Token != token)
+            throw new InvalidOperationException("Choose the workspace file again before importing.");
+        var snapshot = selected.Snapshot;
         workspaceTransfer.RestoreBackground(snapshot);
         workspaceTransfer.Export(Path.Combine(folder, WorkspaceTransfer.BackupName), current);
         WriteAtomic("workspace.json", snapshot.Workspace.GetRawText());
+        pendingWorkspace = null;
         state = snapshot.Workspace;
         Post(editorView, new { type = "state", data = state });
         Post(wallpaperView, new { type = "state", data = state });
