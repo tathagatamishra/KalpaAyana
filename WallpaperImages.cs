@@ -47,10 +47,13 @@ internal sealed partial class WallpaperImages(string directory)
         if (name.Length == 0)
             return null;
 
-        var file = new FileInfo(Path.Combine(DirectoryPath, name));
-        if (!file.Exists || file.Length > MaximumBytes)
-            throw new InvalidDataException("The workspace background could not be read. Choose the background again in Settings.");
-        return Convert.ToBase64String(File.ReadAllBytes(file.FullName));
+        try
+        {
+            var file = new FileInfo(Path.Combine(DirectoryPath, name));
+            return file.Exists && file.Length <= MaximumBytes ? Convert.ToBase64String(File.ReadAllBytes(file.FullName)) : null;
+        }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
     }
 
     public static string SelectedImage(JsonElement? workspace)

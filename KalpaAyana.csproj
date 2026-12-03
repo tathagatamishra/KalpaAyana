@@ -8,7 +8,7 @@
     <AssemblyName>KalpaAyana</AssemblyName>
     <Product>KalpaAyana</Product>
     <Description>Interactive Windows 11 live wallpaper and desktop planner.</Description>
-    <Version>1.1.0</Version>
+    <Version>1.1.1</Version>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>

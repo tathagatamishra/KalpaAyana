@@ -51,11 +51,11 @@ If you used the earlier Dayfield build, exit it before opening KalpaAyana. The f
 
 ### Move your workspace to another PC
 
-1. In KalpaAyana 1.1 or later, open **Settings → Workspace transfer → Export workspace** and save the `.kalpaayana` file.
+1. In KalpaAyana 1.1.1 or later, open **Settings → Workspace transfer → Export workspace** and save the `.json` file.
 2. Copy that file to the other PC, then select **Import workspace** in KalpaAyana and choose the file.
-3. Confirm the replacement. Your previous workspace is backed up as `before-last-import.kalpaayana` in the app data folder. You can import that backup to restore it.
+3. Confirm the replacement. Your previous workspace is backed up as `before-last-import.json` in the app data folder. You can import that backup to restore it.
 
-The file includes tasks, goals, plans, the weekly schedule, and appearance settings with your custom background. The model name travels with the settings. Install Ollama and download that model separately on the other PC. Export and import transfer a snapshot of your workspace.
+The JSON file includes tasks, goals, plans, the weekly schedule, and appearance settings with your custom background when its image file is available. Older `.kalpaayana` exports can also be imported. The model name travels with the settings. Install Ollama and download that model separately on the other PC. Export and import transfer a snapshot of your workspace.
 
 ## Build
 

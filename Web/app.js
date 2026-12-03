@@ -646,7 +646,7 @@ function settings() {
       </section>
       <section class="panel settings-panel">
         ${sectionTitle('Workspace transfer', 'list')}
-        <p class="muted">Export your tasks, plans, weekly schedule, and appearance to a .kalpaayana file you can import on another PC.</p>
+        <p class="muted">Export your tasks, plans, weekly schedule, and appearance to a JSON file you can import on another PC.</p>
         <div class="form-buttons">
           ${button('Export workspace', 'arrowdown', 'export-workspace', { type: 'secondary' })}
           ${button('Import workspace', 'arrowup', 'import-workspace', { type: 'secondary' })}

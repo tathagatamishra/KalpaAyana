@@ -446,7 +446,7 @@ internal sealed class KalpaAyanaApp : ApplicationContext
         using var save = new SaveFileDialog
         {
             Title = "Export workspace",
-            Filter = WorkspaceTransfer.FileFilter,
+            Filter = WorkspaceTransfer.ExportFilter,
             DefaultExt = WorkspaceTransfer.Extension,
             FileName = $"KalpaAyana-{DateTime.Today:yyyy-MM-dd}.{WorkspaceTransfer.Extension}"
         };
@@ -459,7 +459,7 @@ internal sealed class KalpaAyanaApp : ApplicationContext
     private string? ChooseWorkspace()
     {
         pendingWorkspace = null;
-        using var open = new OpenFileDialog { Title = "Import workspace", Filter = WorkspaceTransfer.FileFilter };
+        using var open = new OpenFileDialog { Title = "Import workspace", Filter = WorkspaceTransfer.ImportFilter };
         if (open.ShowDialog(editor) != DialogResult.OK)
             return null;
         var token = Guid.NewGuid().ToString("N");
@@ -471,12 +471,11 @@ internal sealed class KalpaAyanaApp : ApplicationContext
     {
         if (pendingWorkspace is not { } selected || selected.Token != token)
             throw new InvalidOperationException("Choose the workspace file again before importing.");
-        var snapshot = selected.Snapshot;
-        workspaceTransfer.RestoreBackground(snapshot);
+        var workspace = workspaceTransfer.RestoreBackground(selected.Snapshot);
         workspaceTransfer.Export(Path.Combine(folder, WorkspaceTransfer.BackupName), current);
-        WriteAtomic("workspace.json", snapshot.Workspace.GetRawText());
+        WriteAtomic("workspace.json", workspace.GetRawText());
         pendingWorkspace = null;
-        state = snapshot.Workspace;
+        state = workspace;
         Post(editorView, new { type = "state", data = state });
         Post(wallpaperView, new { type = "state", data = state });
         return true;
